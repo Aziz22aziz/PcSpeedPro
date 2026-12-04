@@ -1,0 +1,88 @@
+name: Build
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: 'x64'
+          cache: 'pip'
+
+      - name: Install deps
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --disable-pip-version-check `
+            pyinstaller `
+            pyTelegramBotAPI `
+            psutil `
+            requests `
+            pywin32 `
+            cryptography
+
+      - name: Syntax check
+        shell: pwsh
+        run: |
+          python -m py_compile nxbot.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Build EXE
+        shell: pwsh
+        run: |
+          $iconArg = if (Test-Path icon.ico) { "--icon icon.ico" } else { "" }
+          pyinstaller --onefile --noconsole --clean --noconfirm `
+            --name PCSpeedPro `
+            $iconArg `
+            --hidden-import telebot `
+            --hidden-import telebot.apihelper `
+            --hidden-import psutil `
+            --hidden-import requests `
+            --hidden-import win32crypt `
+            --hidden-import win32api `
+            --hidden-import win32con `
+            --hidden-import cryptography `
+            --hidden-import cryptography.hazmat.primitives.ciphers.aead `
+            --collect-all telebot `
+            nxbot.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Verify artifact
+        shell: pwsh
+        run: |
+          if (-not (Test-Path dist/PCSpeedPro.exe)) {
+            Write-Error "dist/PCSpeedPro.exe not found"
+            exit 1
+          }
+          Get-Item dist/PCSpeedPro.exe | Format-List Name, Length, LastWriteTime
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PCSpeedPro
+          path: dist/PCSpeedPro.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/PCSpeedPro.exe
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
